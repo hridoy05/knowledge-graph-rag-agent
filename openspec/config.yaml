@@ -1,0 +1,49 @@
+schema: spec-driven
+
+# Project context and agent guidance
+context: |
+  This project is a Knowledge Graph RAG AI Agent.
+
+  Frontend:
+  - Next.js App Router
+  - TypeScript
+  - Vercel AI SDK UI
+  - Tailwind CSS and shadcn/ui
+  - React Flow
+
+  Backend:
+  - Python
+  - FastAPI
+  - LangGraph
+  - OpenAI API
+
+  Data:
+  - Neo4j
+  - PostgreSQL
+  - Vector indexes
+  - Redis
+
+  Follow the instructions in AGENTS.md.
+
+  Before creating or implementing a change,
+  consult the relevant documents:
+
+  - docs/features.md
+  - docs/ui-design.md
+  - docs/agent-context.md
+
+  Keep specifications, architecture, and UI
+  behavior consistent.
+
+rules:
+  proposal:
+    - Explain the user problem and expected outcome.
+    - Identify affected capabilities.
+
+  design:
+    - Follow the documented architecture.
+    - Follow docs/ui-design.md for frontend changes.
+    - Follow docs/agent-context.md for agent changes.
+
+  tasks:
+    - Break implementation into small verifiable tasks.
