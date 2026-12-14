@@ -10,12 +10,18 @@ context: |
   - Vercel AI SDK UI
   - Tailwind CSS and shadcn/ui
   - React Flow
+  - zod
 
   Backend:
   - Python
   - FastAPI
   - LangGraph
   - OpenAI API
+  - LangChain
+  - SQLAlchemy
+  - Pydantic
+  - celery
+  - cloudflare R2
 
   Data:
   - Neo4j
