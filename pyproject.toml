@@ -12,6 +12,16 @@ dependencies = [
   "asyncpg>=0.30.0",
   "neo4j>=5.26.0",
   "redis>=5.2.0",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "alembic>=1.14.0",
+  "celery>=5.4.0",
+  "pgvector>=0.3.6",
+  "openai>=1.57.0",
+  "pdfplumber>=0.11.4",
+  "pypdfium2>=4.30.0",
+  "pytesseract>=0.3.13",
+  "boto3>=1.35.0",
+  "python-multipart>=0.0.12",
 ]
 
 [dependency-groups]

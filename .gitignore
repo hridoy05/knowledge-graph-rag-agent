@@ -18,6 +18,9 @@ htmlcov/
 .coverage
 coverage.xml
 
+# Local uploaded files
+var/uploads/
+
 # Node / Next.js
 node_modules/
 frontend/.next/

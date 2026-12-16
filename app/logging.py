@@ -10,7 +10,23 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
-_EXTRA_FIELDS = ("request_id", "method", "path", "status_code", "duration_ms")
+_EXTRA_FIELDS = (
+    "request_id",
+    "method",
+    "path",
+    "status_code",
+    "duration_ms",
+    "job_id",
+    "document_id",
+    "attempt",
+    "pipeline_version",
+    "stage",
+    "state",
+    "pages_total",
+    "pages_processed",
+    "chunks_created",
+    "error_code",
+)
 
 
 class JsonFormatter(logging.Formatter):
