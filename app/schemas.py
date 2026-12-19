@@ -65,6 +65,46 @@ class DocumentResponse(BaseModel):
     ingestion: IngestionStatusResponse
 
 
+class DocumentCountsResponse(BaseModel):
+    pages: int
+    chunks: int
+
+
+class DocumentDetailResponse(DocumentResponse):
+    history: list[IngestionStatusResponse]
+    counts: DocumentCountsResponse
+
+
+class DocumentPageResponse(BaseModel):
+    page_number: int
+    text: str
+    extraction_method: str
+    headings: list[str]
+    char_count: int
+
+
+class DocumentPageListResponse(BaseModel):
+    items: list[DocumentPageResponse]
+    next_cursor: str | None
+
+
+class ChunkResponse(BaseModel):
+    id: UUID
+    chunk_index: int
+    text: str
+    page_start: int
+    page_end: int
+    section_path: list[str]
+    source_filename: str
+    ingestion_version: str
+    char_count: int
+
+
+class ChunkListResponse(BaseModel):
+    items: list[ChunkResponse]
+    next_cursor: str | None
+
+
 class UploadConfigResponse(BaseModel):
     allowed_extensions: list[str]
     allowed_content_types: list[str]

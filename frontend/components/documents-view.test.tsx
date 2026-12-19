@@ -47,6 +47,7 @@ function summary(id: string, filename: string, state: string) {
 }
 
 function documentRecord(id: string, filename: string, state: string, ingestion = {}) {
+  const status = ingestionStatus({ state, ...ingestion });
   return {
     id,
     filename,
@@ -55,7 +56,9 @@ function documentRecord(id: string, filename: string, state: string, ingestion =
     checksum_sha256: "checksum",
     created_at: NOW,
     updated_at: NOW,
-    ingestion: ingestionStatus({ state, ...ingestion }),
+    ingestion: status,
+    history: [status],
+    counts: { pages: 0, chunks: 0 },
   };
 }
 
@@ -397,9 +400,16 @@ describe("DocumentsView status list and retry flow", () => {
       }),
     ).toBeTruthy();
 
-    expect(screen.getByText("Processing")).toBeTruthy();
+    expect(
+      within(processingRow as HTMLElement).getByText("Processing"),
+    ).toBeTruthy();
     expect(screen.getByText("Stage: Extracting")).toBeTruthy();
     expect(screen.getByText("Pages 1 / 2")).toBeTruthy();
-    expect(screen.getAllByText(/Failed|Partially completed/)).toHaveLength(2);
+    expect(
+      within(failedRow as HTMLElement).getByText("Failed"),
+    ).toBeTruthy();
+    expect(
+      within(partialRow as HTMLElement).getByText("Partially completed"),
+    ).toBeTruthy();
   });
 });

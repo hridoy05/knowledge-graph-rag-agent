@@ -5,7 +5,7 @@ from pathlib import Path
 from app.pipeline.extraction import extract_pages, extract_text_layer
 from app.pipeline.types import PageContent
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
 class FakeOcrEngine:

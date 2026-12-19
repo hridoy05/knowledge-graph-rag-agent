@@ -10,11 +10,16 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useDocuments } from "@/hooks/use-documents";
-import type { IngestionState } from "@/lib/api/documents";
+import type {
+  DocumentSort,
+  DocumentStateFilter,
+  IngestionState,
+} from "@/lib/api/documents";
 import type {
   DocumentListItem,
   DocumentsControllerOptions,
@@ -39,6 +44,36 @@ const STAGE_LABELS: Record<string, string> = {
   chunking: "Chunking",
   embedding: "Embedding",
 };
+
+const STATE_FILTER_OPTIONS: Array<{
+  value: DocumentStateFilter;
+  label: string;
+}> = [
+  { value: "all", label: "All states" },
+  { value: "queued", label: "Queued" },
+  { value: "processing", label: "Processing" },
+  { value: "completed", label: "Completed" },
+  { value: "partially_completed", label: "Partially completed" },
+  { value: "failed", label: "Failed" },
+];
+
+const SORT_OPTIONS: Array<{ value: DocumentSort; label: string }> = [
+  { value: "uploaded_desc", label: "Newest upload first" },
+  { value: "uploaded_asc", label: "Oldest upload first" },
+  { value: "filename_asc", label: "Filename A–Z" },
+  { value: "filename_desc", label: "Filename Z–A" },
+];
+
+function stateFilterLabel(value: DocumentStateFilter): string {
+  return (
+    STATE_FILTER_OPTIONS.find((option) => option.value === value)?.label ??
+    value
+  );
+}
+
+function sortLabel(value: DocumentSort): string {
+  return SORT_OPTIONS.find((option) => option.value === value)?.label ?? value;
+}
 
 function formatTimestamp(value: string): string {
   const date = new Date(value);
@@ -116,7 +151,12 @@ function DocumentRow({
         <div className="flex min-w-0 items-start gap-3">
           <FileText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <div className="min-w-0 space-y-1">
-            <p className="break-all text-sm font-medium">{item.filename}</p>
+            <Link
+              href={`/documents/${item.id}`}
+              className="block break-all rounded-sm text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {item.filename}
+            </Link>
             <p className="text-xs text-muted-foreground">
               {item.content_type} · {formatBytes(item.size_bytes)} · Uploaded{" "}
               {formatTimestamp(item.created_at)}
@@ -223,6 +263,9 @@ export function DocumentsView({
 } = {}) {
   const {
     documents,
+    search,
+    sort,
+    stateFilter,
     uploadConfig,
     loading,
     loadError,
@@ -233,10 +276,41 @@ export function DocumentsView({
     refresh,
     upload,
     retry,
+    setSearch,
+    setSort,
+    setStateFilter,
   } = useDocuments(controllerOptions);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
   const [retryTarget, setRetryTarget] = useState<DocumentListItem | null>(null);
+  const [searchInput, setSearchInput] = useState(search);
+  const [deletedNotice, setDeletedNotice] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = searchInput.trim();
+      if (next !== search) {
+        void setSearch(next);
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [searchInput, search, setSearch]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("deleted") === "1") {
+      setDeletedNotice(true);
+      params.delete("deleted");
+      const suffix = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${suffix ? `?${suffix}` : ""}${window.location.hash}`,
+      );
+    }
+  }, []);
 
   async function handleFileChange(
     event: React.ChangeEvent<HTMLInputElement>,
@@ -331,6 +405,23 @@ export function DocumentsView({
         ) : null}
       </section>
 
+      {deletedNotice ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-3 text-sm text-card-foreground"
+        >
+          <p>The document was permanently deleted.</p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setDeletedNotice(false)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+
       <section
         aria-labelledby="documents-list-heading"
         className="space-y-4 rounded-lg border bg-card p-5 text-card-foreground"
@@ -343,6 +434,82 @@ export function DocumentsView({
             The list refreshes while any document is queued or processing.
           </p>
         </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <label
+              htmlFor="document-search"
+              className="block text-sm font-medium"
+            >
+              Search by filename
+            </label>
+            <input
+              id="document-search"
+              type="search"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="e.g. report"
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="document-state-filter"
+              className="block text-sm font-medium"
+            >
+              Ingestion state
+            </label>
+            <select
+              id="document-state-filter"
+              value={stateFilter}
+              onChange={(event) => {
+                void setStateFilter(event.target.value as DocumentStateFilter);
+              }}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {STATE_FILTER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="document-sort"
+              className="block text-sm font-medium"
+            >
+              Sort documents
+            </label>
+            <select
+              id="document-sort"
+              value={sort}
+              onChange={(event) => {
+                void setSort(event.target.value as DocumentSort);
+              }}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {search || stateFilter !== "all" || sort !== "uploaded_desc"
+            ? `Active query: ${[
+                search ? `filename contains "${search}"` : null,
+                stateFilter !== "all"
+                  ? `state ${stateFilterLabel(stateFilter)}`
+                  : null,
+                sort !== "uploaded_desc" ? `sorted ${sortLabel(sort)}` : null,
+              ]
+                .filter((part): part is string => part !== null)
+                .join(" · ")}`
+            : "Active query: all documents, newest upload first"}
+        </p>
 
         {loading ? (
           <div role="status" className="space-y-2">
@@ -369,9 +536,15 @@ export function DocumentsView({
           </div>
         ) : documents.length === 0 ? (
           <div className="space-y-2 rounded-md border border-dashed p-6">
-            <p className="text-sm font-medium">No documents yet</p>
+            <p className="text-sm font-medium">
+              {search || stateFilter !== "all"
+                ? "No documents match your filters"
+                : "No documents yet"}
+            </p>
             <p className="text-sm text-muted-foreground">
-              Use the upload control above to add your first PDF.
+              {search || stateFilter !== "all"
+                ? "Try a different filename search or clear the ingestion state filter."
+                : "Use the upload control above to add your first PDF."}
             </p>
           </div>
         ) : (

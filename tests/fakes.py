@@ -7,7 +7,13 @@ from uuid import UUID, uuid4
 
 from app.models import Chunk, Document, DocumentPage, IngestionJob
 from app.pipeline.types import ChunkDraft, PageContent
-from app.repositories.ingestion import DocumentWithJob, decode_cursor, encode_cursor
+from app.repositories.ingestion import (
+    DEFAULT_DOCUMENT_SORT,
+    DocumentDeleteResult,
+    DocumentWithJob,
+    decode_cursor,
+    encode_cursor,
+)
 from app.storage.base import StorageObjectNotFound
 
 
@@ -72,21 +78,57 @@ class FakeRepository:
         return document
 
     async def list_documents_for_owner(
-        self, owner_id: str, limit: int, cursor: str | None
+        self,
+        owner_id: str,
+        limit: int,
+        cursor: str | None,
+        *,
+        search: str | None = None,
+        state: str | None = None,
+        sort: str = DEFAULT_DOCUMENT_SORT,
     ) -> tuple[list[DocumentWithJob], str | None]:
         documents = [
             document
             for document in self.documents.values()
             if document.owner_id == owner_id
         ]
-        documents.sort(key=lambda doc: (doc.created_at, doc.id), reverse=True)
+        if search:
+            needle = search.casefold()
+            documents = [doc for doc in documents if needle in doc.filename.casefold()]
+        if state is not None:
+            filtered: list[Document] = []
+            for document in documents:
+                job = await self.get_latest_job_for_document(document.id)
+                latest_state = job.state if job is not None else "failed"
+                if latest_state == state:
+                    filtered.append(document)
+            documents = filtered
+        descending = sort.endswith("_desc")
+        if sort.startswith("uploaded_"):
+            key_fn = lambda doc: (doc.created_at, doc.id)  # noqa: E731
+        else:
+            key_fn = lambda doc: (doc.filename.lower(), doc.id)  # noqa: E731
+        documents.sort(key=key_fn, reverse=descending)
         if cursor is not None:
-            cursor_created_at, cursor_id = decode_cursor(cursor)
-            documents = [
-                doc
-                for doc in documents
-                if (doc.created_at, doc.id) < (cursor_created_at, cursor_id)
-            ]
+            _, cursor_value, cursor_id = decode_cursor(cursor, expected_sort=sort)
+            if sort.startswith("uploaded_"):
+                from datetime import datetime
+
+                cursor_key: object = datetime.fromisoformat(cursor_value)
+            else:
+                cursor_key = cursor_value
+            if descending:
+                documents = [
+                    doc
+                    for doc in documents
+                    if key_fn(doc) < (cursor_key, cursor_id)
+                ]
+            else:
+                documents = [
+                    doc
+                    for doc in documents
+                    if key_fn(doc) > (cursor_key, cursor_id)
+                ]
         page = documents[: limit + 1]
         has_more = len(page) > limit
         page = page[:limit]
@@ -97,12 +139,66 @@ class FakeRepository:
             )
             for document in page
         ]
-        next_cursor = (
-            encode_cursor(page[-1].created_at, page[-1].id)
-            if has_more and page
-            else None
-        )
+        if has_more and page:
+            last = page[-1]
+            cursor_value = (
+                last.created_at.isoformat()
+                if sort.startswith("uploaded_")
+                else last.filename.lower()
+            )
+            next_cursor = encode_cursor(sort, cursor_value, last.id)
+        else:
+            next_cursor = None
         return items, next_cursor
+
+    async def get_jobs_for_document(self, document_id: UUID) -> list[IngestionJob]:
+        jobs = [job for job in self.jobs.values() if job.document_id == document_id]
+        return sorted(jobs, key=lambda job: (job.attempt, job.created_at))
+
+    async def count_document_derived(self, document_id: UUID) -> tuple[int, int]:
+        return (
+            len(self.pages.get(document_id, [])),
+            len(self.chunks.get(document_id, [])),
+        )
+
+    async def list_pages_for_document(
+        self, document_id: UUID, limit: int, after: int | None
+    ) -> tuple[list[DocumentPage], int | None]:
+        pages = sorted(
+            self.pages.get(document_id, []), key=lambda page: page.page_number
+        )
+        if after is not None:
+            pages = [page for page in pages if page.page_number > after]
+        has_more = len(pages) > limit
+        pages = pages[:limit]
+        next_after = pages[-1].page_number if has_more and pages else None
+        return pages, next_after
+
+    async def list_chunks_for_document(
+        self, document_id: UUID, limit: int, after: int | None
+    ) -> tuple[list[Chunk], int | None]:
+        chunks = sorted(
+            self.chunks.get(document_id, []), key=lambda chunk: chunk.chunk_index
+        )
+        if after is not None:
+            chunks = [chunk for chunk in chunks if chunk.chunk_index > after]
+        has_more = len(chunks) > limit
+        chunks = chunks[:limit]
+        next_after = chunks[-1].chunk_index if has_more and chunks else None
+        return chunks, next_after
+
+    async def delete_document_for_owner(
+        self, document_id: UUID, owner_id: str
+    ) -> DocumentDeleteResult:
+        document = self.documents.get(document_id)
+        if document is None or document.owner_id != owner_id:
+            return DocumentDeleteResult("not_found")
+        latest = await self.get_latest_job_for_document(document_id)
+        if latest is not None and latest.state in ("queued", "processing"):
+            return DocumentDeleteResult("conflict")
+        storage_key = document.storage_key
+        await self.delete_document(document_id)
+        return DocumentDeleteResult("deleted", storage_key)
 
     async def get_job(self, job_id: UUID) -> IngestionJob | None:
         return self.jobs.get(job_id)

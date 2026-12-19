@@ -5,7 +5,10 @@ import {
   fetchUploadConfig,
   retryIngestion,
   uploadDocument,
+  type DocumentSort,
+  type DocumentStateFilter,
   type DocumentSummary,
+  type FetchDocumentsParams,
   type IngestionStatus,
   type UploadConfig,
 } from "@/lib/api/documents";
@@ -26,6 +29,9 @@ export interface DocumentsErrorInfo {
 export interface DocumentsState {
   documents: DocumentListItem[];
   nextCursor: string | null;
+  search: string;
+  sort: DocumentSort;
+  stateFilter: DocumentStateFilter;
   uploadConfig: UploadConfig | null;
   loading: boolean;
   loadError: DocumentsErrorInfo | null;
@@ -72,6 +78,9 @@ export class DocumentsController {
   private state: DocumentsState = {
     documents: [],
     nextCursor: null,
+    search: "",
+    sort: "uploaded_desc",
+    stateFilter: "all",
     uploadConfig: null,
     loading: true,
     loadError: null,
@@ -84,6 +93,7 @@ export class DocumentsController {
   private timer: ReturnType<typeof setInterval> | null = null;
   private started = false;
   private disposed = false;
+  private refreshVersion = 0;
   private readonly baseUrl?: string;
   private readonly fetchImpl?: typeof fetch;
   private readonly pollIntervalMs: number;
@@ -178,20 +188,36 @@ export class DocumentsController {
     await this.refresh();
   };
 
+  private queryParams(): FetchDocumentsParams {
+    const params: FetchDocumentsParams = {};
+    const search = this.state.search.trim();
+    if (search) {
+      params.q = search;
+    }
+    if (this.state.stateFilter !== "all") {
+      params.state = this.state.stateFilter;
+    }
+    if (this.state.sort !== "uploaded_desc") {
+      params.sort = this.state.sort;
+    }
+    return params;
+  }
+
   refresh = async (): Promise<void> => {
+    const version = ++this.refreshVersion;
     try {
       if (this.state.uploadConfig === null) {
         await this.loadUploadConfig();
-        if (this.disposed) {
+        if (this.disposed || version !== this.refreshVersion) {
           return;
         }
       }
-      const list = await fetchDocuments({}, this.apiOptions());
-      if (this.disposed) {
+      const list = await fetchDocuments(this.queryParams(), this.apiOptions());
+      if (this.disposed || version !== this.refreshVersion) {
         return;
       }
       const documents = await this.enrichDocuments(list.items);
-      if (this.disposed) {
+      if (this.disposed || version !== this.refreshVersion) {
         return;
       }
       this.setState({
@@ -202,7 +228,7 @@ export class DocumentsController {
       });
       this.syncPolling();
     } catch (error) {
-      if (this.disposed) {
+      if (this.disposed || version !== this.refreshVersion) {
         return;
       }
       this.setState({
@@ -211,6 +237,21 @@ export class DocumentsController {
       });
       this.syncPolling();
     }
+  };
+
+  setSearch = async (search: string): Promise<void> => {
+    this.setState({ search, nextCursor: null });
+    await this.refresh();
+  };
+
+  setSort = async (sort: DocumentSort): Promise<void> => {
+    this.setState({ sort, nextCursor: null });
+    await this.refresh();
+  };
+
+  setStateFilter = async (stateFilter: DocumentStateFilter): Promise<void> => {
+    this.setState({ stateFilter, nextCursor: null });
+    await this.refresh();
   };
 
   upload = async (file: File): Promise<boolean> => {

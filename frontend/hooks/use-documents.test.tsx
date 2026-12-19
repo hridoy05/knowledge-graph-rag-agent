@@ -72,6 +72,7 @@ describe("useDocuments", () => {
         });
       }
       if (pathname === `/api/v1/documents/${DOCUMENT_ID}`) {
+        const status = ingestionStatus(state);
         return jsonResponse(200, {
           id: DOCUMENT_ID,
           filename: "report.pdf",
@@ -80,7 +81,9 @@ describe("useDocuments", () => {
           checksum_sha256: "checksum",
           created_at: NOW,
           updated_at: NOW,
-          ingestion: ingestionStatus(state),
+          ingestion: status,
+          history: [status],
+          counts: { pages: 1, chunks: 0 },
         });
       }
       throw new Error(`Unexpected request ${pathname}`);

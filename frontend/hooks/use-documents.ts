@@ -13,6 +13,9 @@ export interface UseDocumentsResult extends DocumentsState {
   refresh: DocumentsController["refresh"];
   upload: DocumentsController["upload"];
   retry: DocumentsController["retry"];
+  setSearch: DocumentsController["setSearch"];
+  setSort: DocumentsController["setSort"];
+  setStateFilter: DocumentsController["setStateFilter"];
 }
 
 export function useDocuments(
@@ -42,5 +45,8 @@ export function useDocuments(
     refresh: controller.refresh,
     upload: controller.upload,
     retry: controller.retry,
+    setSearch: controller.setSearch,
+    setSort: controller.setSort,
+    setStateFilter: controller.setStateFilter,
   };
 }

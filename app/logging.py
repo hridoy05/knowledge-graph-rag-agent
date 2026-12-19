@@ -26,6 +26,7 @@ _EXTRA_FIELDS = (
     "pages_processed",
     "chunks_created",
     "error_code",
+    "storage_key",
 )
 
 

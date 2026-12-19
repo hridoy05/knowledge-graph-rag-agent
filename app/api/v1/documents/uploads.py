@@ -1,29 +1,26 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from pathlib import Path
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends, Request, status
 from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.auth import Principal, UploadPolicy, get_principal, get_upload_policy
-from app.db import get_session
-from app.errors import AppError
-from app.jobs.dispatch import JobEnqueuer, get_enqueuer
-from app.models import Document, IngestionJob
-from app.repositories.ingestion import IngestionRepository, SqlAlchemyIngestionRepository
-from app.schemas import (
-    DocumentListResponse,
-    DocumentResponse,
-    DocumentSummaryResponse,
-    IngestionStatusResponse,
-    PageErrorResponse,
-    UploadConfigResponse,
+from app.api.v1.documents.dependencies import (
+    get_job_service,
+    get_repository,
+    get_storage,
 )
+from app.api.v1.documents.serializers import to_document_response
+from app.auth import Principal, UploadPolicy, get_principal, get_upload_policy
+from app.errors import AppError
+from app.models import Document
+from app.repositories.ingestion import IngestionRepository
+from app.schemas import DocumentResponse, UploadConfigResponse
 from app.services.ingestion_jobs import (
     IngestionJobService,
     QueueUnavailableError,
@@ -37,69 +34,7 @@ PDF_SIGNATURE = b"%PDF-"
 READ_CHUNK_SIZE = 1024 * 1024
 MULTIPART_OVERHEAD_SLACK = 64 * 1024
 
-router = APIRouter(prefix="/documents", tags=["documents"])
-
-
-def get_repository(
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> IngestionRepository:
-    return SqlAlchemyIngestionRepository(session)
-
-
-def get_storage(request: Request) -> ObjectStorage:
-    storage: ObjectStorage = request.app.state.storage
-    return storage
-
-
-def get_job_service(
-    request: Request,
-    repository: Annotated[IngestionRepository, Depends(get_repository)],
-    enqueuer: Annotated[JobEnqueuer, Depends(get_enqueuer)],
-) -> IngestionJobService:
-    return IngestionJobService(
-        repository,
-        request.app.state.settings,
-        enqueuer,
-    )
-
-
-def _to_ingestion_status(job: IngestionJob) -> IngestionStatusResponse:
-    return IngestionStatusResponse(
-        state=job.state,
-        stage=job.stage,
-        pages_processed=job.pages_processed,
-        pages_total=job.pages_total,
-        chunks_created=job.chunks_created,
-        attempt=job.attempt,
-        pipeline_version=job.pipeline_version,
-        created_at=job.created_at,
-        started_at=job.started_at,
-        finished_at=job.finished_at,
-        updated_at=job.updated_at,
-        error_code=job.error_code,
-        error_message=job.error_message,
-        page_errors=[
-            PageErrorResponse(
-                page=int(item["page"]),
-                code=str(item["code"]),
-                message=str(item["message"]),
-            )
-            for item in (job.page_errors or [])
-        ],
-    )
-
-
-def _to_document_response(document: Document, job: IngestionJob) -> DocumentResponse:
-    return DocumentResponse(
-        id=document.id,
-        filename=document.filename,
-        content_type=document.content_type,
-        size_bytes=document.size_bytes,
-        checksum_sha256=document.checksum_sha256,
-        created_at=document.created_at,
-        updated_at=document.updated_at,
-        ingestion=_to_ingestion_status(job),
-    )
+logger = logging.getLogger("app.documents")
 
 
 def _file_too_large(max_bytes: int) -> AppError:
@@ -183,11 +118,6 @@ async def _read_pdf_upload(request: Request, settings: Settings) -> tuple[str, s
         await form.close()
 
 
-@router.post(
-    "",
-    response_model=DocumentResponse,
-    status_code=status.HTTP_201_CREATED,
-)
 async def upload_document(
     request: Request,
     principal: Annotated[Principal, Depends(get_principal)],
@@ -255,10 +185,9 @@ async def upload_document(
             pass
         raise
 
-    return _to_document_response(document, job)
+    return to_document_response(document, job)
 
 
-@router.get("/upload-config", response_model=UploadConfigResponse)
 async def get_upload_config(request: Request) -> UploadConfigResponse:
     settings: Settings = request.app.state.settings
     return UploadConfigResponse(
@@ -268,79 +197,10 @@ async def get_upload_config(request: Request) -> UploadConfigResponse:
     )
 
 
-@router.get("", response_model=DocumentListResponse)
-async def list_documents(
-    principal: Annotated[Principal, Depends(get_principal)],
-    repository: Annotated[IngestionRepository, Depends(get_repository)],
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    cursor: str | None = None,
-) -> DocumentListResponse:
-    try:
-        items, next_cursor = await repository.list_documents_for_owner(
-            principal.id, limit, cursor
-        )
-    except ValueError as exc:
-        raise AppError(
-            "validation_error", "Invalid pagination cursor.", status_code=422
-        ) from exc
-    return DocumentListResponse(
-        items=[
-            DocumentSummaryResponse(
-                id=item.document.id,
-                filename=item.document.filename,
-                content_type=item.document.content_type,
-                size_bytes=item.document.size_bytes,
-                created_at=item.document.created_at,
-                ingestion_state=item.job.state if item.job is not None else "failed",
-            )
-            for item in items
-        ],
-        next_cursor=next_cursor,
-    )
-
-
-@router.get("/{document_id}", response_model=DocumentResponse)
-async def get_document(
-    document_id: UUID,
-    principal: Annotated[Principal, Depends(get_principal)],
-    repository: Annotated[IngestionRepository, Depends(get_repository)],
-) -> DocumentResponse:
-    document = await repository.get_document_for_owner(document_id, principal.id)
-    if document is None:
-        raise AppError(
-            "not_found", "Document not found.", status_code=status.HTTP_404_NOT_FOUND
-        )
-    job = await repository.get_latest_job_for_document(document.id)
-    if job is None:
-        raise AppError(
-            "not_found", "Document not found.", status_code=status.HTTP_404_NOT_FOUND
-        )
-    return _to_document_response(document, job)
-
-
-@router.post(
-    "/{document_id}/ingestion/retry",
-    response_model=IngestionStatusResponse,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def retry_ingestion(
-    document_id: UUID,
-    principal: Annotated[Principal, Depends(get_principal)],
-    repository: Annotated[IngestionRepository, Depends(get_repository)],
-    job_service: Annotated[IngestionJobService, Depends(get_job_service)],
-) -> IngestionStatusResponse:
-    document = await repository.get_document_for_owner(document_id, principal.id)
-    if document is None:
-        raise AppError(
-            "not_found", "Document not found.", status_code=status.HTTP_404_NOT_FOUND
-        )
-    job = await job_service.retry_document(document)
-    try:
-        await job_service.enqueue_job(job.id)
-    except QueueUnavailableError:
-        try:
-            await repository.delete_job(job.id)
-        except Exception:
-            pass
-        raise
-    return _to_ingestion_status(job)
+def register(router: APIRouter) -> None:
+    router.post(
+        "",
+        response_model=DocumentResponse,
+        status_code=status.HTTP_201_CREATED,
+    )(upload_document)
+    router.get("/upload-config", response_model=UploadConfigResponse)(get_upload_config)

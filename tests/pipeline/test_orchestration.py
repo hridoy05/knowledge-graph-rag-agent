@@ -547,7 +547,7 @@ def test_pipeline_failure_helpers_cover_mixed_page_error_codes() -> None:
 
 
 async def test_pipeline_runs_real_extraction_and_chunking_on_digital_fixture() -> None:
-    fixture = Path(__file__).parent / "fixtures" / "digital-text.pdf"
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "digital-text.pdf"
     settings = build_settings(
         chunk_max_chars=120,
         chunk_overlap_chars=20,

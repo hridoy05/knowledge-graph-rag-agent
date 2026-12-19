@@ -7,7 +7,7 @@ import pytest
 from app.pipeline.extraction import extract_pages
 from app.pipeline.types import PipelineError
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
 def fixture_bytes(name: str) -> bytes:

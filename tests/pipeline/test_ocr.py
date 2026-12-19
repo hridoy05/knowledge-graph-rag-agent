@@ -6,7 +6,7 @@ import pytest
 
 from app.pipeline.extraction import extract_pages
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
 class UnavailableOcrEngine:

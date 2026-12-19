@@ -44,6 +44,7 @@ function ingestionStatus(overrides: Record<string, unknown> = {}) {
 }
 
 function documentRecord(overrides: Record<string, unknown> = {}) {
+  const status = ingestionStatus();
   return {
     id: DOCUMENT_ID,
     filename: "report.pdf",
@@ -52,7 +53,9 @@ function documentRecord(overrides: Record<string, unknown> = {}) {
     checksum_sha256: "abc",
     created_at: NOW,
     updated_at: NOW,
-    ingestion: ingestionStatus(),
+    ingestion: status,
+    history: [status],
+    counts: { pages: 2, chunks: 3 },
     ...overrides,
   };
 }
